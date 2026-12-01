@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin | Advik Interior</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f1e9;color:#20261f;font:16px/1.5 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;background:#1f2a22;color:#fff}
+main{max-width:860px;margin:auto;padding:24px 16px}
+button,select,input,.b{padding:10px 14px;border:1px solid #a9ad9f;border-radius:6px;background:#fff;color:#20261f;font:inherit;text-decoration:none}
+button{cursor:pointer}
+#login{display:grid;gap:14px;max-width:340px;margin:10vh auto}
+#login label{display:grid;gap:6px}
+#login button{background:#1f2a22;color:#fff}
+article{margin:12px 0;padding:18px;background:#fff;border:1px solid #d8d6ca;border-radius:8px;overflow-wrap:anywhere}
+article h2{margin:0;font-size:19px}
+article p{margin:6px 0;white-space:pre-wrap}
+.meta{color:#5d665b}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.del{margin-left:auto;color:#a12622}
+#error{color:#a12622}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header><strong>Advik Interior Admin</strong><button id="logout" hidden>Log out</button></header>
+<main>
+  <form id="login" hidden>
+    <label>Admin password<input type="password" id="password" autocomplete="current-password" required></label>
+    <button>Log in</button>
+  </form>
+  <p id="error" role="alert"></p>
+  <section id="panel" hidden>
+    <div class="row"><select id="filter" aria-label="Filter by status"><option>All</option><option>New</option><option>Contacted</option><option>Done</option></select><button id="refresh">Refresh</button></div>
+    <p id="count" class="meta"></p>
+    <div id="list"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let items = [];
+const el = (tag, text, props = {}) => Object.assign(document.createElement(tag), {textContent: text}, props);
+
+async function call(path, body) {
+  $('error').textContent = '';
+  try {
+    const r = await fetch('/api/' + path, body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {});
+    const data = await r.json();
+    if (r.ok) return data;
+    if (r.status === 401) show(false);
+    if (path !== 'enquiries' || r.status !== 401) $('error').textContent = data.error;
+  } catch { $('error').textContent = 'Could not reach the server. Try again.'; }
+  return null;
+}
+function show(on) { $('panel').hidden = $('logout').hidden = !on; $('login').hidden = on; }
+async function load() {
+  const data = await call('enquiries');
+  if (data) { items = data; show(true); render(); }
+}
+function render() {
+  const f = $('filter').value, rows = items.filter(x => f === 'All' || x.status === f);
+  $('count').textContent = rows.length ? `${rows.length} ${rows.length === 1 ? 'enquiry' : 'enquiries'}` : 'No enquiries here yet.';
+  $('list').replaceChildren(...rows.map(x => {
+    const card = el('article', ''), row = el('div', '', {className: 'row'});
+    let wa = x.phone.replace(/\D/g, '').replace(/^0+/, '');
+    if (wa.length === 10) wa = '91' + wa;
+    const status = el('select', '', {ariaLabel: 'Status'});
+    ['New', 'Contacted', 'Done'].forEach(s => status.add(new Option(s, s, false, s === x.status)));
+    status.onchange = async () => { if (await call('status', {id: x.id, status: status.value})) x.status = status.value; render(); };
+    const del = el('button', 'Delete', {className: 'del'});
+    del.onclick = async () => {
+      if (confirm(`Delete the enquiry from ${x.name}? This cannot be undone.`) && await call('delete', {id: x.id})) load();
+    };
+    row.append(status, el('a', 'Call', {className: 'b', href: 'tel:' + x.phone.replace(/[^+\d]/g, '')}),
+      el('a', 'WhatsApp', {className: 'b', href: 'https://wa.me/' + wa, target: '_blank', rel: 'noopener'}), del);
+    card.append(el('h2', x.name), el('p', `${x.phone} · ${x.service} · ${new Date(x.created * 1000).toLocaleString('en-IN')}`, {className: 'meta'}), el('p', x.message), row);
+    return card;
+  }));
+}
+$('login').onsubmit = async e => {
+  e.preventDefault();
+  if (await call('login', {password: $('password').value})) { $('password').value = ''; load(); }
+};
+$('logout').onclick = async () => { if (await call('logout', {})) { items = []; $('list').replaceChildren(); show(false); } };
+$('filter').onchange = render;
+$('refresh').onclick = load;
+load();
+</script>
+</body>
+</html>
